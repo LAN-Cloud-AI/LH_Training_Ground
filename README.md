@@ -31,7 +31,7 @@ related:
 内置场景：
 
 - `new_car`（新车）：排除二手求购、已成交复盘等
-- `used_car`（二手车）：二手求购/收车为有效潜客；排除新车蹲销售/提新车
+- `used_car`（二手车）：二手车商零售买车潜客（含置换买二手车）为有效潜客；排除纯个人卖车/出车、同行/收车广告、已成交复盘及新车蹲销售/提新车
 
 换一款车：复制 `products/mona_l03.yaml` → `products/your_model.yaml`，改品牌/车系/关键词即可，**不必改 skill**。  
 新增行业：在控制台爬取页手填场景 ID/中文名，或调用 `POST /api/scenarios/ensure`；也可手动建 `scenarios/{id}/`。
@@ -114,4 +114,4 @@ pytest -q
 
 `main` 是唯一长期分支。GitHub Actions 在 push、PR、手动触发时运行完整 `pytest` 和启动脚本语法检查，按 `pyproject.toml` 缓存 pip 下载；非标签的过时运行可取消，发行标签运行保留。
 
-本项目组件独立于 Earth 产品版本。当前正式版本为 `1.1.0`，对应 Python PEP 440 包版本 `1.1.0`，标签为 `training-ground-v1.1.0`。历史 `training-ground-v1.0.0` 与 `training-ground-v1.1.0-beta.2` 标签保持不变，不以当前版本替代历史记录。
+本项目组件独立于 Earth 产品版本。当前正式版本为 `1.2.0`，对应 Python PEP 440 包版本 `1.2.0`，标签为 `training-ground-v1.2.0`。历史 `training-ground-v1.0.0`、`training-ground-v1.1.0-beta.2` 与 `training-ground-v1.1.0` 标签保持不变，不以当前版本替代历史记录。

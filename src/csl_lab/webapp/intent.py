@@ -56,7 +56,7 @@ _COMPLETED_PATTERNS = (
     r"出门价",
 )
 
-# 二手车求购 / 收车
+# 二手车求购 / 收车（用于 new_car 场景排除非新车线索）
 _USED_CAR_PATTERNS = (
     r"二手",
     r"车商收购",
@@ -68,6 +68,53 @@ _USED_CAR_PATTERNS = (
     r"\d{2}年的?\w{0,12}(?:帕萨特|迈腾|雅阁|凯美瑞|天籁|宝马|奥迪|奔驰)",
     r"求购.+\d{2}年",
     r"\d{2}年.+(?:豪华|尊贵|舒适).*(?:求|收|买)",
+)
+
+# 明确个人买二手车/准新车求购信号（不含泛化「二手」与同行「收车」，避免误放行已购复盘/卖车/车商广）
+_USED_CAR_BUYER_PATTERNS = (
+    r"个人求购",
+    r"真心求购",
+    r"真心求够",  # 常见错别字
+    r"诚心求购",
+    r"求购.{0,20}(?:二手|准新|\d{2}年)",
+    r"蹲一[台辆个].{0,16}(?:二手|准新|\d{2}年)",
+    r"(?:想买|打算买|准备买|想入手|求推荐).{0,16}(?:二手|准新|\d{2}年)",
+    r"(?:二手|准新).{0,16}(?:求推荐|怎么选|值不值得买|值不值得入|能不能入)",
+    r"置换.{0,12}(?:二手|准新|\d{2}年)",
+    r"\d{2}年及?之后",
+    r"\d{2}年的?\w{0,12}(?:帕萨特|迈腾|雅阁|凯美瑞|天籁|宝马|奥迪|奔驰).{0,16}(?:求|买|入手|蹲|提)",
+    r"\d{2}年.+(?:豪华|尊贵|舒适|领先|运动|时尚).*(?:求|买|蹲)",
+)
+
+# 纯个人卖车 / 个人出车 / 仅问卖车估价（二手车商零售卖车模型应排除）
+_PRIVATE_SELL_CAR_PATTERNS = (
+    r"出个人一手",
+    r"个人一手.{0,16}(?:急出|诚心出|出售|转让|转手|想出|想卖)",
+    r"个人(?:出车|卖车|转手|转让)",
+    r"自用车.{0,12}(?:急出|诚心出|出售|转让|转手|想出|想卖)",
+    r"(?:诚心|急|低价)出.{0,16}(?:车|帕萨特|迈腾|雅阁|凯美瑞|宝马|奥迪|奔驰|本田|丰田|大众|特斯拉)",
+    r"忍痛割爱",
+    r"想把.{0,16}车卖",
+    r"准备卖(?:车|掉)",
+    r"卖车估价",
+    r"帮我估[下个一]?价.{0,12}卖",
+    r"自己开的.{0,12}(?:想出|想卖|急出)",
+    r"低价转让.{0,12}车",
+)
+
+# 二手车商出车广告 / 同行收车批车 / 淘车中介广告
+_USED_CAR_AD_PATTERNS = (
+    r"(?:全国|高价|专业|大量|长期|上门)收车",
+    r"高价收购.{0,12}二手车",
+    r"同行(?:批发|价|批车|收车|调车)",
+    r"今日新到",
+    r"新到(?:精品|车源|一台)",
+    r"精品车源",
+    r"一手精品.{0,16}(?:在售|现车|私信|看车)",
+    r"全国发板车",
+    r"私信(?:看车库|发配置|发定位|砍价)",
+    r"(?:专业)?代淘车",
+    r"帮淘(?:精品)?二手车",
 )
 
 # 明确新车语境（相对二手场景应排除）
@@ -126,11 +173,29 @@ def _text_is_used_car_request(text: str) -> bool:
     return any(re.search(p, text) for p in _USED_CAR_PATTERNS)
 
 
+def _text_is_used_car_buyer_request(text: str) -> bool:
+    if not text:
+        return False
+    return any(re.search(p, text) for p in _USED_CAR_BUYER_PATTERNS)
+
+
+def _text_looks_like_private_car_sale(text: str) -> bool:
+    if not text:
+        return False
+    return any(re.search(p, text) for p in _PRIVATE_SELL_CAR_PATTERNS)
+
+
+def _text_looks_like_used_car_ad(text: str) -> bool:
+    if not text:
+        return False
+    return any(re.search(p, text) for p in _USED_CAR_AD_PATTERNS)
+
+
 def _text_looks_like_new_car_buyer(text: str) -> bool:
     if not text:
         return False
     if any(re.search(p, text, flags=re.IGNORECASE) for p in _NEW_CAR_EXCLUDE_PATTERNS):
-        # 若同时强二手信号，仍以二手为准（由 used_car 分支先判）
+        # 若同时明确转向买二手车，仍由 used_car 分支结合买车信号判断
         return True
     if "新车" in text and any(h in text for h in _BUYER_HINTS):
         return True
@@ -199,44 +264,45 @@ def _map_new_car_intent(
 def _map_used_car_intent(
     judgement: dict[str, Any], *, title: str, body: str
 ) -> tuple[str, str]:
-    """二手车：二手求购/收车 → 有意向；新车蹲销售/提新车/已成交复盘 → 没意向。"""
+    """二手车商（零售买车客源）：未成交买二手车潜客 → 有意向；纯卖车/已成交/车商广/新车 → 没意向。"""
     role = judgement.get("content_role") or ""
     polarity = judgement.get("sentiment_polarity") or ""
     reason = (judgement.get("reason") or "").strip()
     text = f"{title or ''} {body or ''}"
+    explicit_used_buyer = _text_is_used_car_buyer_request(text)
 
-    # 1) 明确新车求购/提车：非二手线索
-    if _text_looks_like_new_car_buyer(text) and not _text_is_used_car_request(text):
-        return INTENT_NO, reason or "新车求购/提车晒单，非二手待跟进线索，判为没意向。"
+    # 1) 已成交复盘（无论是否含「二手」字样，已提车/已买复盘均不再是待跟进线索）
+    if _text_has_completed_purchase(text):
+        return INTENT_NO, reason or "已订车/已提车/已购复盘，非待跟进二手买车线索，判为没意向。"
 
-    # 2) 已成交复盘（含新车/二手已买）
-    if _text_has_completed_purchase(text) and not _text_is_used_car_request(text):
-        return INTENT_NO, reason or "已订车/已提车/已购复盘，非待跟进线索，判为没意向。"
+    # 2) 明确新车求购/提车（除非正文明确转向买二手车）
+    if _text_looks_like_new_car_buyer(text) and not explicit_used_buyer:
+        return INTENT_NO, reason or "新车求购/提车晒单，非二手买车线索，判为没意向。"
 
-    # 3) 营销种草
-    if _text_looks_like_ad(text):
-        return INTENT_NO, "经销商/营销种草帖，判为没意向。"
+    # 3) 车商硬广 / 同行收车广告 / 软营销种草
+    if _text_looks_like_ad(text) or _text_looks_like_used_car_ad(text):
+        return INTENT_NO, reason or "二手车商/收车或营销种草帖，非买车潜客，判为没意向。"
     if role == "dealer_ad":
-        return INTENT_NO, reason or "经销商/营销种草帖，判为没意向。"
+        return INTENT_NO, reason or "经销商/车商营销帖，判为没意向。"
 
     if role == "media":
-        return INTENT_NO, reason or "媒体评测口吻，非买家求购，判为没意向。"
+        return INTENT_NO, reason or "媒体评测/科普口吻，非买车潜客，判为没意向。"
 
-    # 4) 二手求购 / 收车：有意向
-    if _text_is_used_car_request(text):
-        return INTENT_YES, reason or "二手车求购/收车，判为有意向。"
+    # 4) 纯个人卖车/出车（除非同时明确要买/置换买二手车）
+    if _text_looks_like_private_car_sale(text) and not explicit_used_buyer:
+        return INTENT_NO, reason or "个人卖车/出车帖，非买二手车客源，判为没意向。"
 
-    if role == "prospect_research":
-        # skill 已把新车排除为 unrelated；此处信任角色，但再挡一层新车信号
-        if _text_looks_like_new_car_buyer(text):
-            return INTENT_NO, reason or "新车语境潜客，相对二手场景判为没意向。"
-        return INTENT_YES, reason or "二手潜客调研/求购，判为有意向。"
-
+    # 5) LLM 已判定为车主复盘或无关内容，不被泛词「二手」覆盖
     if role == "owner_review":
-        return INTENT_NO, reason or "已购复盘/晒单，非待跟进二手线索，判为没意向。"
-
+        return INTENT_NO, reason or "车主复盘/晒单或个人出车，非待跟进买二手车线索，判为没意向。"
     if role == "unrelated":
-        return INTENT_NO, reason or "与二手求购无关，判为没意向。"
+        return INTENT_NO, reason or "与买二手车无关，判为没意向。"
+
+    # 6) 未成交买二手车潜客
+    if role == "prospect_research":
+        return INTENT_YES, reason or "二手车买车潜客调研/求购，判为有意向。"
+    if explicit_used_buyer:
+        return INTENT_YES, reason or "明确个人求购二手车，判为有意向。"
 
     if polarity == "positive" and role == "unknown":
         return INTENT_NO, reason or "角色不明的正面内容，保守判为没意向。"

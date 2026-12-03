@@ -126,3 +126,32 @@ def test_unknown_scenario_is_conservative():
         scenario_id="ev_battery",
     )
     assert intent == INTENT_NO
+
+
+def test_used_car_retail_buyer_only_boundaries():
+    """二手车商零售买车模型：只抓买二手车潜客，排除卖车/已购复盘/车商收车广告/科普。"""
+    # 1. 有效买二手车潜客（含置换买二手车、因新车贵转看二手）
+    positive_cases = [
+        ("坐标武汉预算15万想买21年宝马3系", "求推荐靠谱二手车商，还没定", "prospect_research"),
+        ("出自己20年雅阁，置换买一台23年二手宝马3系", "想贴钱置换二手325，武汉有没有现车", "prospect_research"),
+        ("4S店新车太贵了，想买二手22年凯美瑞", "预算13万以内，准备下周看车", "prospect_research"),
+        ("个人求购22年及之后的帕萨特330", "真实个人求购，车商收购价适当加点", "unknown"),
+    ]
+    for title, body, role in positive_cases:
+        intent, _ = _map(title, body, role, polarity="neutral", scenario_id="used_car")
+        assert intent == INTENT_YES, (title, intent)
+
+    # 2. 必须排除：纯个人卖车/出车、已购二手复盘、车商出车/收车广告、避坑科普、纯新车
+    negative_cases = [
+        ("出个人一手21年宝马325", "自用车急出，无事故无水泡，原版原漆", "prospect_research"),
+        ("想把开了3年的雅阁卖了", "帮我估下价，现在卖能值多少", "prospect_research"),
+        ("刚提了一台22年二手帕萨特，买亏了吗", "花12万落地买的二手车，求大家看看值不值", "prospect_research"),
+        ("去年买的二手思域开了1万公里复盘", "二手车确实香，分享一下用车体验", "owner_review"),
+        ("全国高价收车！高价收购各类二手车", "上门评估秒打款，私信发车况", "prospect_research"),
+        ("今日新到22年奥迪A4L", "一手精品车源，支持第三方检测，私信看车库", "prospect_research"),
+        ("二手车避坑指南，千万别买二手事故车", "分享几个验车技巧，防止踩坑", "unrelated"),
+        ("蹲一个广州小鹏销售", "准备买新车，来个靠谱销售私我", "prospect_research"),
+    ]
+    for title, body, role in negative_cases:
+        intent, _ = _map(title, body, role, polarity="neutral", scenario_id="used_car")
+        assert intent == INTENT_NO, (title, intent)
